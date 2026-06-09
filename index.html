@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>王者荣耀英雄转盘</title>
+<style>
+:root {
+  --bg: #f2cac9;
+  --gold: #d4842a;
+  --accent: #c0392b;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #f2cac9;
+  display:flex; flex-direction:column; align-items:center;
+  min-height:100vh; font-family: "PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  padding-bottom: 40px;
+}
+.header { text-align:center; padding:18px 16px 8px; }
+.header h1 { font-size:30px; color:var(--gold); letter-spacing:2px; }
+.header p { font-size:13px; color:#7a8aa0; margin-top:4px; }
+
+/* ── 转盘容器 ── */
+.wheel-wrap {
+  position:relative; width:360px; height:360px; margin:8px auto;
+}
+.wheel-wrap canvas { display:block; width:360px; height:360px; }
+.pin {
+  position:absolute; top:-10px; left:50%; transform:translateX(-50%);
+  width:0; height:0;
+  border-left:14px solid transparent; border-right:14px solid transparent;
+  border-top:28px solid var(--gold);
+  filter:drop-shadow(0 2px 6px rgba(0,0,0,.6));
+  z-index:3;
+}
+.btn-spin {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:68px; height:68px; border-radius:50%;
+  background:radial-gradient(circle at 40% 35%, #ffe680, #e6a800);
+  border:3px solid #b8860b; color:#4a3000;
+  font-size:28px; cursor:pointer; z-index:4;
+  box-shadow:0 0 24px rgba(240,192,96,.45);
+  transition:transform .12s;
+  display:flex; align-items:center; justify-content:center;
+}
+.btn-spin:active { transform:translate(-50%,-50%) scale(.9); }
+.btn-spin.spinning { pointer-events:none; opacity:.7; }
+
+/* ── 结果 ── */
+.result { text-align:center; min-height:72px; margin:8px 0; }
+.result .name {
+  font-size:38px; font-weight:900; color:var(--gold);
+  text-shadow:0 0 28px rgba(240,192,96,.7);
+  animation:popIn .35s cubic-bezier(.18,.89,.32,1.2);
+}
+.result .role { font-size:14px; color:#8899bb; margin-top:2px; }
+@keyframes popIn {
+  0% { transform:scale(.2); opacity:0; }
+  100% { transform:scale(1); opacity:1; }
+}
+
+/* ── 按钮 ── */
+.btns { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; padding:0 16px; }
+.btn {
+  padding:10px 22px; border-radius:50px; border:none; font-size:14px;
+  font-weight:600; cursor:pointer; transition:all .18s;
+}
+.btn:active { transform:scale(.94); }
+.btn--again { background:var(--gold); color:#3d2800; }
+.btn--share { background:#07c160; color:#fff; }
+.btn--list { background:rgba(255,255,255,.07); color:#8899bb; }
+
+/* ── 历史 ── */
+.history { padding:12px 16px 0; text-align:center; }
+.history h3 { font-size:13px; color:#5a6a80; margin-bottom:8px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+.tag {
+  background:rgba(255,255,255,.06); color:#8899bb;
+  padding:3px 10px; border-radius:10px; font-size:12px;
+}
+.tag:first-child { color:var(--gold); font-weight:bold; }
+
+/* ── 微信分享提示 ── */
+.share-tip {
+  display:none; position:fixed; inset:0; background:rgba(0,0,0,.85);
+  z-index:200; align-items:flex-start; justify-content:center;
+}
+.share-tip.show { display:flex; }
+.share-tip .inner { margin-top:10px; color:#fff; text-align:center; padding:20px; }
+.share-tip .arr { font-size:44px; display:block; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>⚔️ 王者荣耀英雄转盘</h1>
+</div>
+
+<div class="wheel-wrap">
+  <div class="pin"></div>
+  <canvas id="c" width="720" height="720"></canvas>
+  <button class="btn-spin" id="btnSpin" onclick="spin()">🎯</button>
+</div>
+
+<div class="result" id="result">
+  <div style="color:#5a6a80;font-size:14px;">👆 点击中间按钮开始</div>
+</div>
+
+<div class="btns">
+  <button class="btn btn--again" onclick="spin()">🔄 再抽一次</button>
+  <button class="btn btn--share" onclick="share()">📤 分享好友</button>
+</div>
+
+<div class="history">
+  <h3>📜 最近抽取</h3>
+  <div class="tags" id="tags"></div>
+</div>
+
+<div class="share-tip" id="shareTip" onclick="this.classList.remove('show')">
+  <div class="inner">
+    <span class="arr">☝️</span>
+    点击右上角 ··· <br>「分享给朋友」或「分享到朋友圈」
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  数据 - 来自王者荣耀官网 https://1.pvp.qq.com/web201605/js/herolist.json
+// ============================================================
+const HEROES = [
+  {name:"廉颇", type:"坦克"},{name:"小乔", type:"法师"},{name:"赵云", type:"战士"},
+  {name:"墨子", type:"法师"},{name:"妲己", type:"法师"},{name:"嬴政", type:"法师"},
+  {name:"孙尚香", type:"射手"},{name:"鲁班七号", type:"射手"},{name:"庄周", type:"辅助"},
+  {name:"刘禅", type:"辅助"},{name:"高渐离", type:"法师"},{name:"阿轲", type:"刺客"},
+  {name:"钟无艳", type:"战士"},{name:"孙膑", type:"辅助"},{name:"扁鹊", type:"法师"},
+  {name:"白起", type:"坦克"},{name:"芈月", type:"法师"},{name:"吕布", type:"战士"},
+  {name:"周瑜", type:"法师"},{name:"夏侯惇", type:"坦克"},{name:"甄姬", type:"法师"},
+  {name:"曹操", type:"战士"},{name:"典韦", type:"战士"},{name:"宫本武藏", type:"战士"},
+  {name:"李白", type:"刺客"},{name:"马可波罗", type:"射手"},{name:"狄仁杰", type:"射手"},
+  {name:"达摩", type:"战士"},{name:"项羽", type:"坦克"},{name:"武则天", type:"法师"},
+  {name:"老夫子", type:"战士"},{name:"关羽", type:"战士"},{name:"貂蝉", type:"法师"},
+  {name:"安琪拉", type:"法师"},{name:"程咬金", type:"坦克"},{name:"露娜", type:"刺客"},
+  {name:"姜子牙", type:"法师"},{name:"刘邦", type:"坦克"},{name:"韩信", type:"刺客"},
+  {name:"王昭君", type:"法师"},{name:"兰陵王", type:"刺客"},{name:"花木兰", type:"战士"},
+  {name:"张良", type:"法师"},{name:"不知火舞", type:"刺客"},{name:"娜可露露", type:"刺客"},
+  {name:"橘右京", type:"刺客"},{name:"亚瑟", type:"战士"},{name:"孙悟空", type:"刺客"},
+  {name:"牛魔", type:"辅助"},{name:"后羿", type:"射手"},{name:"刘备", type:"战士"},
+  {name:"张飞", type:"坦克"},{name:"李元芳", type:"射手"},{name:"虞姬", type:"射手"},
+  {name:"钟馗", type:"辅助"},{name:"杨戬", type:"战士"},{name:"雅典娜", type:"战士"},
+  {name:"蔡文姬", type:"辅助"},{name:"太乙真人", type:"辅助"},{name:"哪吒", type:"战士"},
+  {name:"诸葛亮", type:"法师"},{name:"黄忠", type:"射手"},{name:"大乔", type:"辅助"},
+  {name:"东皇太一", type:"辅助"},{name:"干将莫邪", type:"法师"},{name:"鬼谷子", type:"辅助"},
+  {name:"铠", type:"战士"},{name:"百里守约", type:"射手"},{name:"百里玄策", type:"刺客"},
+  {name:"苏烈", type:"辅助"},{name:"梦奇", type:"坦克"},{name:"女娲", type:"法师"},
+  {name:"明世隐", type:"辅助"},{name:"公孙离", type:"射手"},{name:"杨玉环", type:"法师"},
+  {name:"裴擒虎", type:"刺客"},{name:"弈星", type:"法师"},{name:"狂铁", type:"战士"},
+  {name:"米莱狄", type:"法师"},{name:"元歌", type:"刺客"},{name:"孙策", type:"坦克"},
+  {name:"司马懿", type:"刺客"},{name:"盾山", type:"辅助"},{name:"伽罗", type:"射手"},
+  {name:"沈梦溪", type:"法师"},{name:"李信", type:"战士"},{name:"上官婉儿", type:"法师"},
+  {name:"嫦娥", type:"法师"},{name:"猪八戒", type:"坦克"},{name:"盘古", type:"战士"},
+  {name:"瑶", type:"辅助"},{name:"云中君", type:"刺客"},{name:"曜", type:"战士"},
+  {name:"马超", type:"战士"},{name:"西施", type:"法师"},{name:"鲁班大师", type:"辅助"},
+  {name:"蒙犽", type:"射手"},{name:"镜", type:"刺客"},{name:"蒙恬", type:"坦克"},
+  {name:"阿古朵", type:"射手"},{name:"夏洛特", type:"战士"},{name:"澜", type:"刺客"},
+  {name:"司空震", type:"战士"},{name:"艾琳", type:"射手"},{name:"云缨", type:"战士"},
+  {name:"金蝉", type:"法师"},{name:"暃", type:"刺客"},{name:"桑启", type:"辅助"},
+  {name:"戈娅", type:"射手"},{name:"海月", type:"法师"},{name:"赵怀真", type:"战士"},
+  {name:"莱西奥", type:"射手"},{name:"姬小满", type:"战士"},{name:"亚连", type:"战士"},
+  {name:"朵莉亚", type:"辅助"},{name:"海诺", type:"战士"},{name:"敖隐", type:"射手"},
+  {name:"大司命", type:"战士"},{name:"元流之子(法师)", type:"法师"},
+  {name:"元流之子(坦克)", type:"坦克"},{name:"少司缘", type:"辅助"},
+  {name:"影", type:"战士"},{name:"苍", type:"射手"},{name:"空空儿", type:"辅助"},
+  {name:"元流之子(射手)", type:"射手"},{name:"孙权", type:"射手"},
+  {name:"蚩奼", type:"战士"},{name:"元流之子(辅助)", type:"辅助"},
+  {name:"大禹", type:"辅助"},{name:"元流之子(刺客)", type:"刺客"},
+];
+
+const N = HEROES.length;
+const COLORS = [
+  '#e74c3c','#f39c12','#2ecc71','#3498db','#9b59b6',
+  '#1abc9c','#e67e22','#e91e63','#00bcd4','#ff5722',
+  '#8bc34a','#ff9800','#03a9f4','#cddc39','#ff6f00',
+  '#4caf50','#2196f3','#f44336','#ffeb3b','#009688',
+];
+
+// ── Canvas ──
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 720, CX = 360, CY = 360, R = 340;
+
+let angle = 0, busy = false, history = [];
+
+function draw() {
+  ctx.clearRect(0, 0, W, W);
+  const slice = (2 * Math.PI) / N;
+
+  for (let i = 0; i < N; i++) {
+    const a0 = i * slice + angle;
+    const a1 = a0 + slice;
+
+    // 扇形
+    ctx.beginPath();
+    ctx.moveTo(CX, CY);
+    ctx.arc(CX, CY, R, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 文字
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.rotate(a0 + slice / 2);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = 2;
+    const hero = HEROES[i];
+    // 名字超过4个字缩短字号
+    if (hero.name.length > 4) ctx.font = 'bold 9px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(hero.name, R - 20, 0);
+    ctx.restore();
+  }
+
+  // 外圈
+  ctx.beginPath();
+  ctx.arc(CX, CY, R + 5, 0, 2 * Math.PI);
+  ctx.strokeStyle = 'rgba(240,192,96,.5)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+}
+
+function getResult() {
+  const slice = (2 * Math.PI) / N;
+  const norm = ((2 * Math.PI - (angle % (2 * Math.PI))) % (2 * Math.PI));
+  const idx = Math.floor(norm / slice) % N;
+  return HEROES[idx];
+}
+
+// ── 抽奖 ──
+function spin() {
+  if (busy) return;
+  busy = true;
+  const btn = document.getElementById('btnSpin');
+  btn.classList.add('spinning');
+  document.getElementById('result').innerHTML =
+    '<div style="color:#5a6a80;font-size:14px;">转动中...</div>';
+
+  const spins = (4 + Math.random() * 6) * 2 * Math.PI;
+  const target = angle + spins;
+  const duration = 4000 + Math.random() * 1500;
+  const t0 = performance.now();
+  const a0 = angle;
+
+  function anim(now) {
+    const t = Math.min((now - t0) / duration, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    angle = a0 + spins * ease;
+    draw();
+    if (t < 1) {
+      requestAnimationFrame(anim);
+    } else {
+      angle = target;
+      draw();
+      const hero = getResult();
+      document.getElementById('result').innerHTML =
+        `<div class="name">${hero.name}</div><div class="role">${hero.type}</div>`;
+      history.unshift(hero);
+      if (history.length > 20) history.pop();
+      renderHistory();
+      busy = false;
+      btn.classList.remove('spinning');
+    }
+  }
+  requestAnimationFrame(anim);
+}
+
+function renderHistory() {
+  document.getElementById('tags').innerHTML = history.map((h,i) =>
+    `<span class="tag">${h.name}</span>`).join('');
+}
+
+// ── 分享 ──
+function share() {
+  if (/micromessenger/i.test(navigator.userAgent)) {
+    document.getElementById('shareTip').classList.add('show');
+  } else {
+    const url = location.href;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => alert('链接已复制！去微信粘贴给好友吧'));
+    } else {
+      prompt('复制链接分享：', url);
+    }
+  }
+}
+
+// ── 初始化 ──
+draw();
+</script>
+</body>
+</html>
