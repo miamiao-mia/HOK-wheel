@@ -238,8 +238,10 @@ function draw() {
 
 function getResult() {
   const slice = (2 * Math.PI) / N;
-  const norm = ((2 * Math.PI - (angle % (2 * Math.PI))) % (2 * Math.PI));
-  const idx = Math.floor(norm / slice) % N;
+  // 指针在顶部（-π/2 即 3π/2），需要把角度换算到指针位置
+  let t = (3 * Math.PI / 2 - angle) % (2 * Math.PI);
+  if (t < 0) t += 2 * Math.PI;
+  const idx = Math.floor(t / slice) % N;
   return HEROES[idx];
 }
 
@@ -252,9 +254,9 @@ function spin() {
   document.getElementById('result').innerHTML =
     '<div style="color:#5a6a80;font-size:14px;">转动中...</div>';
 
-  const spins = (4 + Math.random() * 6) * 2 * Math.PI;
+  const spins = (2 + Math.random() * 3) * 2 * Math.PI;
   const target = angle + spins;
-  const duration = 4000 + Math.random() * 1500;
+  const duration = 1500 + Math.random() * 1000;
   const t0 = performance.now();
   const a0 = angle;
 
